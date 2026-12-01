@@ -37,11 +37,11 @@ Mais ou menos um mês atrás chegou a hora de trocar os pneus do meu carro. Eu j
 
 Ele pesquisou vários fornecedores e me trouxe três opções, já mastigadas, para eu escolher. E, não satisfeito, mandei ele agendar. Ele agendou o horário. O meu trabalho foi só levar o carro até a oficina, fazer a troca e pagar por transferência. Acabou.
 
-### Exemplo 2: o título de eleitor e a identidade
+### Exemplo 2: título de eleitor, identidade e passaporte
 
 Com as eleições que terminaram agora, minha esposa precisou regularizar o título de eleitor. Eu falei: "Claudinho, resolve isso para mim: o que ela precisa fazer?" Ele entrou no site da Justiça Eleitoral, pesquisou pelo nome dela, verificou a situação e agendou o atendimento. Eu levei ela lá, ela fez a biometria, resolvido.
 
-Depois disso, regularizei a identidade dela também, que ela precisava trocar. Eu sabia que ela ia precisar ir à Polícia Federal. O Claudinho foi lá e agendou. Ontem ela foi, fez a emissão, e o documento deve ficar pronto em alguns dias.
+Depois disso, regularizei a identidade dela também, que ela precisava trocar, no órgão de identificação do estado (RJ). E eu sabia que ela ia precisar do passaporte, na Polícia Federal. O Claudinho foi lá e agendou. Ontem ela foi, fez a emissão, e o passaporte deve ficar pronto em alguns dias.
 
 Talvez você pense: "Mas Ricardo, você não é todo mundo. E as nossas mães?" É verdade. Mas as empresas que fornecem inteligência artificial estão facilitando isso de tal maneira que daqui a pouco vai ser o padrão. Hoje, nós que somos mais voltados para tecnologia fazemos as nossas gambiarras: juntamos duas, três, quatro tecnologias e montamos um agente de IA que trabalha para a gente, que faz as coisas que pedimos. Mas as próprias empresas já estão desenvolvendo produtos próprios com essa tecnologia. Você simplesmente vai lá, paga a sua assinatura de R$ 29,90, talvez R$ 100, e daqui a pouco tem o seu agente fazendo as coisas por você e se antecipando a você. Antes que você peça, o agente já está oferecendo: "Ricardo, está chegando a hora de trocar o óleo." "Está chegando a hora de fazer a manutenção de tal coisa."
 
@@ -75,8 +75,8 @@ Então é isso, galera. Já me demorei demais, mas vamos para cima. O melhor mom
 
 - **"Já em 2006"** foi interpretado como **2026**. Pelo contexto ("coisas que eu já estou fazendo em 2026"), parece erro da transcrição automática.
 - **"Ministério Eleitoral"** foi trocado por **Justiça Eleitoral**, que é quem cuida do título de eleitor (TSE/TREs).
-- **Identidade na Polícia Federal:** a Polícia Federal emite passaporte. A nova Carteira de Identidade Nacional (CIN) é emitida pelos órgãos estaduais de identificação. Mantive "Polícia Federal" como você falou; se foi passaporte, vale trocar a palavra; se foi a identidade, vale trocar o órgão.
+- **Documentos:** confirmado com o Ricardo que a identidade foi feita no órgão estadual (RJ) e que a emissão na Polícia Federal foi do passaporte.
 - **Humanos deixaram de ser maioria na internet:** a afirmação tem base, por exemplo no relatório *Bad Bot Report* da Imperva (Thales), que apontou o tráfego automatizado passando o humano. Se for citar no palco ou em material escrito, vale nomear a fonte e o ano.
-- **Mensagem sem resposta do encanador:** a transcrição diz "até hoje tem resposta", mas pelo contexto ("a internet não funciona") interpretei como "até hoje **não** teve resposta". Confira.
+- **Mensagem sem resposta do encanador:** a transcrição diz "até hoje tem resposta"; confirmado com o Ricardo que o correto é "até hoje **não** teve resposta".
 - **Demanda de atendimento x procura:** o trecho original ("a demanda não vai aumentar. Vai aumentar a demanda de atendimento…") foi reescrito pelo sentido: mais conversas por cliente, não mais clientes.
 - Trechos inaudíveis ou truncados ("Cara, deixa eu ver. Começa absolutamente", "vai ser em reais de valor", "apenas punido, árbitro", "Talvez separação com a carta") foram omitidos ou reescritos pelo sentido.
