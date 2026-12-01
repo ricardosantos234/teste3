@@ -144,7 +144,16 @@ button[aria-pressed="true"] { border-color: var(--guide); color: var(--guide); }
 input[type="range"] { accent-color: var(--guide); width: 110px; }
 .num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
 #clock { font-size: 18px; }
-#clock .of { color: var(--ink-dim); }
+#dot { width: 10px; height: 10px; border-radius: 50%; background: #ff4d4d; animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .3; } }
+#heard { flex: 1 1 220px; min-width: 0; color: var(--ink-dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.grp.off { opacity: .3; pointer-events: none; }
+#text .w { transition: opacity .25s; }
+#text .w.done { opacity: .32; }
+#stage.voice { cursor: default; }
+#stage.voice .w { cursor: pointer; }
+#stage.voice .w:hover { text-decoration: underline; text-decoration-color: var(--guide); }
+button:disabled { opacity: .4; cursor: not-allowed; }
 #meta { color: var(--ink-dim); font-size: 12px; margin-left: auto; }
 
 /* editor */
@@ -176,7 +185,8 @@ input[type="range"] { accent-color: var(--guide); width: 110px; }
   input[type="range"] { width: 90px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #bar, #hint { transition: none; }
+  #bar, #hint, #text .w { transition: none; }
+  #dot { animation: none; }
 }
 </style>
 
@@ -186,7 +196,7 @@ input[type="range"] { accent-color: var(--guide); width: 110px; }
   <div id="scroller"><div id="text"></div></div>
   <div id="fadeBot"></div>
   <div id="count" hidden>3</div>
-  <div id="hint">Espaço ou clique no texto: iniciar/pausar · ↑↓ ajusta a posição · ←→ ajusta o tempo</div>
+  <div id="hint"></div>
 </div>
 
 <div id="bar">
@@ -194,8 +204,12 @@ input[type="range"] { accent-color: var(--guide); width: 110px; }
     <button id="play" type="button">▶ Iniciar</button>
     <button id="restart" type="button" title="Voltar ao início (R)">↺ Início</button>
   </div>
+  <div class="grp" role="group" aria-label="Modo de rolagem">
+    <button id="modeTime" type="button" aria-pressed="true" title="Rola sozinho no tempo escolhido">⏱ Tempo</button>
+    <button id="modeVoice" type="button" aria-pressed="false" disabled title="Verificando o microfone…">🎙 Voz</button>
+  </div>
   <div class="grp">
-    <span id="clock" class="num">0:00 <span class="of">/ 1:15</span></span>
+    <span id="dot" hidden></span><span id="clock" class="num">0:00 / 1:15</span>
   </div>
   <div class="grp">
     <label class="lbl" for="version">Versão</label>
@@ -204,7 +218,7 @@ input[type="range"] { accent-color: var(--guide); width: 110px; }
       <option value="full">Completo · ~2 min</option>
     </select>
   </div>
-  <div class="grp">
+  <div class="grp" id="durGrp">
     <label class="lbl" for="dur">Duração</label>
     <input id="dur" type="range" min="40" max="180" step="5" value="75">
     <span id="durOut" class="num">1:15</span>
@@ -218,6 +232,7 @@ input[type="range"] { accent-color: var(--guide); width: 110px; }
     <button id="full" type="button" title="Tela cheia (F)">⛶ Tela cheia</button>
     <button id="edit" type="button">✎ Editar texto</button>
   </div>
+  <div id="heard" hidden></div>
   <div id="meta" class="num"></div>
 </div>
 
@@ -325,7 +340,7 @@ Me segue pra entrar em 2027 *preparado.*`
 
 const $ = id => document.getElementById(id);
 const stage = $("stage"), scroller = $("scroller"), textEl = $("text"), guide = $("guide");
-const playBtn = $("play"), clock = $("clock"), countEl = $("count");
+const playBtn = $("play"), clock = $("clock"), countEl = $("count"), hint = $("hint");
 const GUIDE_FRAC = 0.34;
 
 const store = {
@@ -336,53 +351,188 @@ const store = {
 
 let version = store.get("version") || "reels";
 if (!SCRIPTS[version]) version = "reels";
-let offset = 0, maxOffset = 1, playing = false, last = 0, elapsed = 0, counting = null, wakeLock = null;
+let mode = store.get("mode") === "voz" ? "voz" : "tempo";
+let offset = 0, maxOffset = 1, gy = 0, playing = false, last = performance.now(), elapsed = 0, counting = null, wakeLock = null;
 
+/* ---------- texto ---------- */
 function currentText() { return store.get("text:" + version) || SCRIPTS[version].text; }
 function targetSec() { return +$("dur").value; }
 function fmt(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
 function esc(s) { return s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])); }
+function norm(s) { return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]/g, ""); }
 
+let words = [];   // {n: palavra normalizada, el: span}
 function render() {
   const blocks = currentText().trim().split(/\n\s*\n/);
+  let wi = 0;
+  const wrap = seg => seg.split(/(\s+)/).map(t => /^\s*$/.test(t) ? t : '<span class="w" data-i="' + (wi++) + '">' + esc(t) + "</span>").join("");
   textEl.innerHTML = blocks.map(b =>
-    "<p>" + b.split("\n").map(l => '<span class="ln">' + esc(l.trim()).replace(/\*([^*]+)\*/g, "<mark>$1</mark>") + "</span>").join("") + "</p>"
+    "<p>" + b.split("\n").map(l => {
+      const parts = l.trim().split(/(\*[^*]+\*)/);
+      return '<span class="ln">' + parts.map(p => /^\*[^*]+\*$/.test(p) ? "<mark>" + wrap(p.slice(1, -1)) + "</mark>" : wrap(p)).join("") + "</span>";
+    }).join("") + "</p>"
   ).join("") + '<p class="end">fim</p>';
-  const words = currentText().replace(/\*/g, "").split(/\s+/).filter(Boolean).length;
-  $("meta").textContent = words + " palavras · ritmo natural ≈ " + fmt(words / 2.6);
+  words = [...textEl.querySelectorAll(".w")].map(el => ({ n: norm(el.textContent), el }));
+  $("meta").textContent = words.length + " palavras · ritmo natural ≈ " + fmt(words.length / 2.6);
+  voiceReset();
   layout(true);
 }
 
 function layout(keepRatio) {
   const ratio = keepRatio && maxOffset > 0 ? offset / maxOffset : 0;
-  const h = stage.clientHeight, gy = Math.round(h * GUIDE_FRAC);
+  const h = stage.clientHeight;
+  gy = Math.round(h * GUIDE_FRAC);
   guide.style.top = gy + "px";
   scroller.style.paddingTop = gy + "px";
   scroller.style.paddingBottom = (h - gy) + "px";
   maxOffset = Math.max(1, textEl.offsetHeight);
-  offset = ratio * maxOffset;
+  if (mode === "tempo") offset = ratio * maxOffset;
   apply();
 }
 
 function apply() {
   scroller.style.setProperty("--y", -offset + "px");
-  clock.innerHTML = fmt(elapsed) + ' <span class="of">/ ' + fmt(targetSec()) + "</span>";
+  clock.textContent = mode === "voz" ? fmt(elapsed) + " · voz" : fmt(elapsed) + " / " + fmt(targetSec());
 }
 
-function tick(t) {
-  if (!playing) return;
+/* ---------- modo voz: acompanha a fala ---------- */
+let dict = null, listening = false, curFinal = 0, cur = 0, doneUpTo = 0, lastWheel = 0;
+
+function same(a, b) {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  return a.length >= 5 && b.length >= 5 && a.slice(0, 5) === b.slice(0, 5);
+}
+
+/* Avança a posição a partir de `from` com as palavras faladas.
+   Palavra não encontrada (improviso) não move nada. */
+function advance(from, spoken) {
+  let c = from;
+  const N = words.length;
+  for (let k = 0; k < spoken.length; k++) {
+    const w = spoken[k];
+    if (!w) continue;
+    const reach = w.length <= 2 ? 2 : w.length === 3 ? 4 : 12;
+    let hit = -1;
+    for (let j = c; j < Math.min(N, c + reach); j++) if (same(words[j].n, w)) { hit = j; break; }
+    // pulou um trecho: duas palavras seguidas batendo mais à frente
+    if (hit < 0 && k > 0 && w.length >= 3 && spoken[k - 1].length >= 3) {
+      for (let j = Math.max(1, c); j < Math.min(N, c + 80); j++)
+        if (same(words[j].n, w) && same(words[j - 1].n, spoken[k - 1])) { hit = j; break; }
+    }
+    // voltou para regravar: três palavras seguidas batendo mais atrás
+    if (hit < 0 && k > 1) {
+      for (let j = Math.max(2, c - 80); j < c - 1; j++)
+        if (same(words[j].n, w) && same(words[j - 1].n, spoken[k - 1]) && same(words[j - 2].n, spoken[k - 2])
+            && (w.length + spoken[k - 1].length + spoken[k - 2].length) >= 9) { hit = j; }
+    }
+    if (hit >= 0) c = hit + 1;
+  }
+  return c;
+}
+function tokens(t) { return t.split(/\s+/).map(norm).filter(Boolean); }
+
+function setCur(c) {
+  cur = Math.max(0, Math.min(words.length, c));
+  if (cur > doneUpTo) for (let i = doneUpTo; i < cur; i++) words[i].el.classList.add("done");
+  else for (let i = cur; i < doneUpTo; i++) words[i].el.classList.remove("done");
+  doneUpTo = cur;
+  if (cur >= words.length && listening && dict) dict.stop().catch(() => {});
+}
+function voiceReset() { curFinal = 0; doneUpTo = words.length; setCur(0); $("heard").textContent = ""; }
+
+function voiceTarget() {
+  if (!words.length) return 0;
+  const el = words[Math.min(cur, words.length - 1)].el;
+  const t = cur >= words.length ? maxOffset : el.offsetTop + el.offsetHeight / 2 - gy;
+  return Math.max(0, Math.min(maxOffset, t));
+}
+
+function moveLine(dir) {
+  if (!words.length) return;
+  const i0 = Math.min(cur, words.length - 1), top = words[i0].el.offsetTop;
+  let i = i0;
+  if (dir > 0) { while (i < words.length && words[i].el.offsetTop <= top + 2) i++; }
+  else {
+    while (i > 0 && words[i - 1].el.offsetTop >= top - 2) i--;      // começo da linha atual
+    if (i > 0) { const pt = words[i - 1].el.offsetTop; i--; while (i > 0 && words[i - 1].el.offsetTop >= pt - 2) i--; }
+  }
+  curFinal = i; setCur(i);
+}
+
+function onVoiceState({ state, reason }) {
+  listening = state !== "idle";
+  document.body.classList.toggle("playing", listening);
+  $("dot").hidden = !listening;
+  playBtn.textContent = listening ? "■ Parar" : (cur > 0 ? "🎙 Continuar" : "🎙 Falar");
+  if (listening) { last = performance.now(); lockScreen(); }
+  if (state === "idle") {
+    releaseScreen();
+    const msg = {
+      not_granted: "Microfone bloqueado. Libere em Permissões do artifact ou use o modo Tempo.",
+      unavailable: "Ditado indisponível aqui. Use o Chrome ou o app Claude para computador.",
+      rate_limited: "Microfone ocupado. Tente de novo em alguns segundos.",
+      upstream_error: "O microfone ou o reconhecimento de voz falhou. Tente de novo.",
+      hidden: "A aba ficou oculta e o microfone parou. Clique em Continuar."
+    }[reason];
+    if (msg) $("heard").textContent = msg;
+  }
+}
+
+function voiceStart() {
+  if (!dict) return;
+  // precisa ser chamado direto do clique/tecla, sem await antes
+  dict.start({ language: "pt-BR" }).catch(e => {
+    const m = { not_granted: "Sem permissão para o microfone.", dismissed: "Pedido de microfone fechado. Clique em Falar de novo.",
+      unavailable: "Ditado indisponível neste navegador. Use o Chrome ou o app Claude para computador." }[e && e.code];
+    if (m) $("heard").textContent = m;
+  });
+}
+
+(async () => {
+  try { dict = await window.claude?.use?.("dictation"); } catch (e) { dict = null; }
+  const btn = $("modeVoice");
+  if (!dict) {
+    btn.disabled = true;
+    btn.title = "Modo voz disponível no Chrome/Edge ou no app Claude para computador";
+    if (mode === "voz") setMode("tempo");
+    return;
+  }
+  btn.disabled = false; btn.title = "A rolagem acompanha a sua fala";
+  dict.onState(onVoiceState);
+  dict.onPartial(({ text }) => {
+    if (mode !== "voz") return;
+    if (text) $("heard").textContent = "ouvindo: " + text;
+    setCur(advance(curFinal, tokens(text)));
+  });
+  dict.onFinal(({ text }) => {
+    if (mode !== "voz") return;
+    curFinal = advance(curFinal, tokens(text));
+    setCur(curFinal);
+  });
+})();
+
+/* ---------- modo tempo ---------- */
+function loop(t) {
   const dt = Math.min(0.1, (t - last) / 1000);
   last = t;
-  elapsed += dt;
-  offset += (maxOffset / targetSec()) * dt;
-  if (offset >= maxOffset) { offset = maxOffset; apply(); pause(); return; }
-  apply();
-  requestAnimationFrame(tick);
+  if (mode === "tempo" && playing) {
+    elapsed += dt;
+    offset += (maxOffset / targetSec()) * dt;
+    if (offset >= maxOffset) { offset = maxOffset; pause(); }
+    apply();
+  } else if (mode === "voz") {
+    if (listening) elapsed += dt;
+    const target = voiceTarget();
+    offset += (target - offset) * Math.min(1, dt * 5);
+    apply();
+  }
+  requestAnimationFrame(loop);
 }
+requestAnimationFrame(loop);
 
-async function lockScreen() {
-  try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
-}
+async function lockScreen() { try { if (navigator.wakeLock && !wakeLock) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {} }
+function releaseScreen() { try { wakeLock && wakeLock.release(); } catch (e) {} wakeLock = null; }
 
 function start() {
   if (playing || counting) return;
@@ -391,8 +541,6 @@ function start() {
     counting = null; countEl.hidden = true;
     playing = true; document.body.classList.add("playing");
     playBtn.textContent = "❚❚ Pausar";
-    last = performance.now();
-    requestAnimationFrame(tick);
   };
   lockScreen();
   if (offset === 0) {
@@ -408,31 +556,67 @@ function start() {
 function pause() {
   if (counting) { clearInterval(counting); counting = null; countEl.hidden = true; }
   playing = false; document.body.classList.remove("playing");
-  playBtn.textContent = offset >= maxOffset ? "↺ De novo" : "▶ Continuar";
-  if (offset === 0) playBtn.textContent = "▶ Iniciar";
-  try { wakeLock && wakeLock.release(); } catch (e) {}
-  wakeLock = null;
+  playBtn.textContent = offset >= maxOffset ? "↺ De novo" : offset === 0 ? "▶ Iniciar" : "▶ Continuar";
+  releaseScreen();
 }
 
-function toggle() { (playing || counting) ? pause() : start(); }
-function restart() { pause(); offset = 0; elapsed = 0; apply(); playBtn.textContent = "▶ Iniciar"; }
+function toggle() {
+  if (mode === "voz") { if (listening) dict.stop().catch(() => {}); else voiceStart(); return; }
+  (playing || counting) ? pause() : start();
+}
+function restart() {
+  if (mode === "voz") { voiceReset(); elapsed = 0; offset = 0; apply(); if (!listening) playBtn.textContent = "🎙 Falar"; return; }
+  pause(); offset = 0; elapsed = 0; apply(); playBtn.textContent = "▶ Iniciar";
+}
 function nudge(px) { offset = Math.min(maxOffset, Math.max(0, offset + px)); apply(); }
 function setDur(v) {
   const el = $("dur"); el.value = Math.min(+el.max, Math.max(+el.min, v));
   $("durOut").textContent = fmt(targetSec()); store.set("dur:" + version, el.value); apply();
 }
 
+function setMode(m) {
+  if (m === mode && document.body.dataset.mode === m) return;
+  if (mode === "tempo") pause();
+  if (mode === "voz" && listening && dict) dict.stop().catch(() => {});
+  mode = m; store.set("mode", m); document.body.dataset.mode = m;
+  $("modeTime").setAttribute("aria-pressed", m === "tempo");
+  $("modeVoice").setAttribute("aria-pressed", m === "voz");
+  $("durGrp").classList.toggle("off", m === "voz");
+  stage.classList.toggle("voice", m === "voz");
+  $("heard").hidden = m !== "voz";
+  hint.textContent = m === "voz"
+    ? "Fale normalmente: o texto acompanha você · clique numa palavra para pular até ela · ↑↓ muda de linha"
+    : "Espaço ou clique no texto: iniciar/pausar · ↑↓ ajusta a posição · ←→ ajusta o tempo";
+  elapsed = 0;
+  if (m === "voz") { voiceReset(); playBtn.textContent = "🎙 Falar"; }
+  else { offset = 0; playBtn.textContent = "▶ Iniciar"; }
+  apply();
+}
+
 function loadVersion(v) {
   version = v; store.set("version", v); $("version").value = v;
   setDur(+(store.get("dur:" + v) || SCRIPTS[v].dur));
-  restart(); render();
+  render(); restart();
 }
 
-/* eventos */
+/* ---------- eventos ---------- */
 playBtn.onclick = toggle;
 $("restart").onclick = restart;
-stage.addEventListener("click", toggle);
-stage.addEventListener("wheel", e => { e.preventDefault(); nudge(e.deltaY); }, { passive: false });
+$("modeTime").onclick = () => setMode("tempo");
+$("modeVoice").onclick = () => setMode("voz");
+stage.addEventListener("click", e => {
+  if (mode === "voz") {
+    const w = e.target.closest(".w");
+    if (w) { curFinal = +w.dataset.i; setCur(curFinal); }
+    return;
+  }
+  toggle();
+});
+stage.addEventListener("wheel", e => {
+  e.preventDefault();
+  if (mode === "voz") { const t = performance.now(); if (t - lastWheel > 160) { lastWheel = t; moveLine(Math.sign(e.deltaY)); } return; }
+  nudge(e.deltaY);
+}, { passive: false });
 $("version").onchange = e => loadVersion(e.target.value);
 $("dur").oninput = e => setDur(+e.target.value);
 $("size").oninput = e => { textEl.style.setProperty("--fs", e.target.value + "px"); store.set("size", e.target.value); layout(true); };
@@ -448,37 +632,39 @@ $("full").onclick = () => {
   } catch (e) {}
 };
 document.addEventListener("keydown", e => {
-  if (!$("editor").hidden || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && e.code !== "Space") return;
+  if (!$("editor").hidden || (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && e.code !== "Space")) return;
   if (e.code === "Space") { e.preventDefault(); toggle(); }
-  else if (e.key === "ArrowUp") { e.preventDefault(); nudge(-40); }
-  else if (e.key === "ArrowDown") { e.preventDefault(); nudge(40); }
-  else if (e.key === "ArrowLeft") { e.preventDefault(); setDur(targetSec() - 5); }
-  else if (e.key === "ArrowRight") { e.preventDefault(); setDur(targetSec() + 5); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); mode === "voz" ? moveLine(-1) : nudge(-40); }
+  else if (e.key === "ArrowDown") { e.preventDefault(); mode === "voz" ? moveLine(1) : nudge(40); }
+  else if (e.key === "ArrowLeft" && mode === "tempo") { e.preventDefault(); setDur(targetSec() - 5); }
+  else if (e.key === "ArrowRight" && mode === "tempo") { e.preventDefault(); setDur(targetSec() + 5); }
   else if (e.key === "r" || e.key === "R") restart();
   else if (e.key === "f" || e.key === "F") $("full").click();
 });
 window.addEventListener("resize", () => layout(true));
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && playing) lockScreen(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && (playing || listening)) lockScreen(); });
 
 /* evita que Espaço acione de novo o último botão clicado */
 document.addEventListener("click", e => { const b = e.target.closest("button"); if (b) b.blur(); });
 
-/* editor */
-$("edit").onclick = () => { pause(); $("edText").value = currentText(); $("editor").hidden = false; $("edText").focus(); };
+/* ---------- editor ---------- */
+$("edit").onclick = () => { if (mode === "tempo") pause(); else if (listening) dict.stop().catch(() => {}); $("edText").value = currentText(); $("editor").hidden = false; $("edText").focus(); };
 $("edCancel").onclick = () => { $("editor").hidden = true; };
 $("edSave").onclick = () => {
   const v = $("edText").value.trim();
   if (v && v !== SCRIPTS[version].text) store.set("text:" + version, v); else store.del("text:" + version);
-  $("editor").hidden = true; restart(); render();
+  $("editor").hidden = true; render(); restart();
 };
 $("edReset").onclick = () => { $("edText").value = SCRIPTS[version].text; };
 
-/* início */
+/* ---------- início ---------- */
 const savedSize = store.get("size");
 if (savedSize) { $("size").value = savedSize; }
 if (window.innerWidth < 640 && !savedSize) $("size").value = 34;
 textEl.style.setProperty("--fs", $("size").value + "px");
 if (store.get("mirror")) { stage.classList.add("mirror"); $("mirror").setAttribute("aria-pressed", "true"); }
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => layout(true));
+const startMode = mode; mode = startMode === "voz" ? "tempo" : "voz"; // força setMode a aplicar a interface
 loadVersion(version);
+setMode(startMode);
 </script>
