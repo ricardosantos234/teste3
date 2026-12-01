@@ -36,7 +36,7 @@ Segundo: resposta em minutos, não em horas. Enquanto você demora uma hora, a I
 
 Você vai ter mais conversa pra atender, não mais cliente. Quem responder primeiro, leva.
 
-Quer um agente de IA atendendo o seu cliente 24 horas por dia, lançando no CRM e fazendo follow-up sozinho? Me manda "AGENTE" no direct. Eu sou o Ricardo. Me segue pra entrar em 2027 ligado no 380.
+Quer um agente de IA atendendo o seu cliente 24 horas por dia, lançando no CRM e fazendo follow-up sozinho? Me manda "AGENTE" no direct. Eu sou o Ricardo. Me segue pra entrar em 2027 preparado.
 
 ---
 
