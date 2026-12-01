@@ -1,0 +1,484 @@
+<title>Teleprompter Cliente 2027</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Layout: palco preto em tela cheia, linha de leitura fixa a 1/3 da altura, barra de controles embaixo. Visual único escuro (padrão de teleprompter). */
+:root {
+  --bg: #050608;
+  --ink: #f4f1e8;
+  --ink-dim: #7d828c;
+  --guide: #ffb627;
+  --panel: #12151b;
+  --line: #262b34;
+  --font-read: "Atkinson Hyperlegible", "Verdana", system-ui, sans-serif;
+  --font-ui: "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-num: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  color-scheme: dark;
+}
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#stage {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: none;
+}
+#stage.mirror #scroller { transform: scaleX(-1) translateY(var(--y)); }
+#scroller {
+  --y: 0px;
+  position: absolute;
+  left: 0; right: 0; top: 0;
+  transform: translateY(var(--y));
+  will-change: transform;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+#text {
+  max-width: 22ch;
+  margin: 0 auto;
+  font-family: var(--font-read);
+  font-weight: 700;
+  font-size: var(--fs, 56px);
+  line-height: 1.32;
+  letter-spacing: 0.005em;
+}
+#text p { margin: 0 0 0.9em; }
+#text .ln { display: block; }
+#text mark {
+  background: none;
+  color: var(--guide);
+}
+#text .end {
+  color: var(--ink-dim);
+  font-size: 0.45em;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  text-align: center;
+}
+/* faixa de leitura */
+#guide {
+  position: absolute;
+  left: 0; right: 0;
+  pointer-events: none;
+  border-top: 2px solid color-mix(in srgb, var(--guide) 55%, transparent);
+  z-index: 2;
+}
+#guide::before, #guide::after {
+  content: "";
+  position: absolute;
+  top: -9px;
+  border: 8px solid transparent;
+}
+#guide::before { left: 6px; border-left-color: var(--guide); }
+#guide::after { right: 6px; border-right-color: var(--guide); }
+#fadeTop, #fadeBot {
+  position: absolute; left: 0; right: 0; pointer-events: none; z-index: 1;
+}
+#fadeTop { top: 0; height: 18%; background: linear-gradient(var(--bg), transparent); }
+#fadeBot { bottom: 0; height: 22%; background: linear-gradient(transparent, var(--bg)); }
+
+#count {
+  position: absolute; inset: 0;
+  display: grid; place-items: center;
+  font-family: var(--font-num);
+  font-size: min(40vw, 260px);
+  color: var(--guide);
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+  z-index: 5;
+}
+
+#hint {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+  color: var(--ink-dim); font-size: 13px; z-index: 3; white-space: nowrap;
+  transition: opacity .4s;
+}
+body.playing #hint { opacity: 0; }
+
+/* controles */
+#bar {
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  padding-block: 10px calc(10px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  font-size: 14px;
+  transition: opacity .4s;
+}
+body.playing #bar { opacity: .18; }
+body.playing #bar:hover, body.playing #bar:focus-within { opacity: 1; }
+.grp { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.lbl { color: var(--ink-dim); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
+button, select {
+  font: inherit;
+  color: var(--ink);
+  background: #1c2028;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+button:hover, select:hover { border-color: #3a414d; }
+button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--guide); outline-offset: 2px;
+}
+#play {
+  background: var(--guide); color: #1a1205; border-color: var(--guide);
+  font-weight: 700; min-width: 108px;
+}
+button[aria-pressed="true"] { border-color: var(--guide); color: var(--guide); }
+input[type="range"] { accent-color: var(--guide); width: 110px; }
+.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+#clock { font-size: 18px; }
+#clock .of { color: var(--ink-dim); }
+#meta { color: var(--ink-dim); font-size: 12px; margin-left: auto; }
+
+/* editor */
+#editor {
+  position: fixed; inset: 0; z-index: 10;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  display: flex; align-items: center; justify-content: center;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: calc(16px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-bottom, 0px));
+}
+#editor .box {
+  width: 100%; max-width: 760px; max-height: 100%;
+  display: flex; flex-direction: column; gap: 12px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px;
+}
+#editor h2 { margin: 0; font-size: 18px; }
+#editor p { margin: 0; color: var(--ink-dim); font-size: 13px; line-height: 1.5; }
+#editor textarea {
+  flex: 1; min-height: 320px; resize: vertical;
+  background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 8px;
+  padding: 12px; font: 15px/1.5 var(--font-ui);
+}
+#editor .row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+#editor .row .grow { margin-right: auto; }
+
+@media (max-width: 640px) {
+  #meta { margin-left: 0; width: 100%; }
+  input[type="range"] { width: 90px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #bar, #hint { transition: none; }
+}
+</style>
+
+<div id="stage" aria-label="Texto do teleprompter. Clique para iniciar ou pausar.">
+  <div id="fadeTop"></div>
+  <div id="guide"></div>
+  <div id="scroller"><div id="text"></div></div>
+  <div id="fadeBot"></div>
+  <div id="count" hidden>3</div>
+  <div id="hint">Espaço ou clique no texto: iniciar/pausar · ↑↓ ajusta a posição · ←→ ajusta o tempo</div>
+</div>
+
+<div id="bar">
+  <div class="grp">
+    <button id="play" type="button">▶ Iniciar</button>
+    <button id="restart" type="button" title="Voltar ao início (R)">↺ Início</button>
+  </div>
+  <div class="grp">
+    <span id="clock" class="num">0:00 <span class="of">/ 1:15</span></span>
+  </div>
+  <div class="grp">
+    <label class="lbl" for="version">Versão</label>
+    <select id="version">
+      <option value="reels">Reels · ~1min15</option>
+      <option value="full">Completo · ~2 min</option>
+    </select>
+  </div>
+  <div class="grp">
+    <label class="lbl" for="dur">Duração</label>
+    <input id="dur" type="range" min="40" max="180" step="5" value="75">
+    <span id="durOut" class="num">1:15</span>
+  </div>
+  <div class="grp">
+    <label class="lbl" for="size">Fonte</label>
+    <input id="size" type="range" min="28" max="110" step="2" value="56">
+  </div>
+  <div class="grp">
+    <button id="mirror" type="button" aria-pressed="false" title="Espelhar para teleprompter com vidro">⇋ Espelhar</button>
+    <button id="full" type="button" title="Tela cheia (F)">⛶ Tela cheia</button>
+    <button id="edit" type="button">✎ Editar texto</button>
+  </div>
+  <div id="meta" class="num"></div>
+</div>
+
+<div id="editor" hidden>
+  <div class="box" role="dialog" aria-modal="true" aria-labelledby="edTitle">
+    <h2 id="edTitle">Editar texto</h2>
+    <p>Uma frase por linha. Linha em branco separa blocos (é onde você respira). Coloque *asteriscos* em volta das palavras que quer enfatizar: elas aparecem em amarelo. O texto fica salvo só neste navegador.</p>
+    <textarea id="edText" spellcheck="true"></textarea>
+    <div class="row">
+      <button id="edReset" class="grow" type="button">Restaurar original</button>
+      <button id="edCancel" type="button">Cancelar</button>
+      <button id="edSave" type="button" style="background:var(--guide);color:#1a1205;border-color:var(--guide);font-weight:700">Aplicar</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const SCRIPTS = {
+  reels: {
+    dur: 75,
+    text: `Em 2027, quem vai escolher a sua empresa *não é o seu cliente.*
+*É a IA dele.*
+
+Mês passado eu precisei trocar os pneus do carro.
+Não entrei em nenhum site.
+Mandei a minha IA pesquisar *dez fornecedores.*
+Ela me trouxe três opções… e ainda agendou o horário.
+Eu só levei o carro.
+
+"Ah, Ricardo, mas você é fora da curva."
+Hoje, sou.
+Mas as empresas de IA já vendem isso pronto, por trinta, cem reais por mês.
+Daqui a pouco, *é o padrão.*
+
+E esse cliente não se emociona com o seu post.
+A IA compara preço, prazo, avaliação…
+e *quanto tempo você demora pra responder.*
+
+Esses dias deu problema no vaso lá de casa.
+A IA mandou mensagem pra vários encanadores.
+Tem um que não respondeu *até hoje.*
+
+Então, duas coisas antes de 2027.
+
+Primeiro: o seu site tem que ser escrito também *pra IA ler.*
+Se ela não te entende, mostra o concorrente.
+
+Segundo: responda em *minutos*, não em horas.
+Enquanto você demora, a IA do cliente já falou com outros três.
+
+Quer um agente de IA atendendo o seu cliente 24 horas?
+Me manda *"AGENTE"* no direct.
+Eu sou o Ricardo.
+Me segue pra entrar em 2027 *ligado no 380.*`
+  },
+  full: {
+    dur: 115,
+    text: `Em 2027, quem vai escolher a sua empresa *não é o seu cliente.*
+*É a IA dele.*
+
+Mês passado eu precisei trocar os pneus do carro.
+Não entrei em nenhum site.
+Mandei minha IA pesquisar *dez fornecedores:* preço, prazo, avaliação.
+Ela me trouxe três opções mastigadas e ainda agendou o horário.
+Eu só levei o carro.
+
+O passaporte da minha esposa? A IA agendou na Polícia Federal.
+O título de eleitor? Mesma coisa.
+
+"Ah, Ricardo, mas você é fora da curva."
+Hoje, sou.
+Só que as empresas de IA já estão vendendo isso pronto, por trinta, cem reais por mês.
+Daqui a pouco, *é o padrão.*
+
+E aí vem o problema pra quem tem negócio.
+Esse cliente não se emociona com o seu post.
+Não cai em técnica de vendedor.
+A IA compara preço, prazo, avaliação e *quanto tempo você demora pra responder.*
+Só isso.
+
+Esses dias deu problema no vaso lá de casa.
+Pedi pra IA achar um encanador.
+Ela teve dificuldade até de encontrar gente bem posicionada na internet.
+Mandou mensagem pra vários.
+Tem um que não respondeu até hoje. *Até hoje.*
+E esse mesmo cara diz que internet não funciona.
+
+Então, duas coisas pra você fazer antes de 2027.
+
+Primeiro: o seu site tem que ser escrito também *pra IA ler,* não só bonito pro cliente ver.
+Se a IA não te entende, ela te tira da lista e mostra o concorrente.
+
+Segundo: resposta em *minutos*, não em horas.
+Enquanto você demora uma hora, a IA do cliente já falou com outros três.
+
+Você vai ter mais conversa pra atender, *não mais cliente.*
+Quem responder primeiro, leva.
+
+Quer um agente de IA atendendo o seu cliente 24 horas por dia, lançando no CRM e fazendo follow-up sozinho?
+Me manda *"AGENTE"* no direct.
+Eu sou o Ricardo.
+Me segue pra entrar em 2027 *ligado no 380.*`
+  }
+};
+
+const $ = id => document.getElementById(id);
+const stage = $("stage"), scroller = $("scroller"), textEl = $("text"), guide = $("guide");
+const playBtn = $("play"), clock = $("clock"), countEl = $("count");
+const GUIDE_FRAC = 0.34;
+
+const store = {
+  get(k) { try { return localStorage.getItem("tp:" + k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem("tp:" + k, v); } catch (e) {} },
+  del(k) { try { localStorage.removeItem("tp:" + k); } catch (e) {} }
+};
+
+let version = store.get("version") || "reels";
+if (!SCRIPTS[version]) version = "reels";
+let offset = 0, maxOffset = 1, playing = false, last = 0, elapsed = 0, counting = null, wakeLock = null;
+
+function currentText() { return store.get("text:" + version) || SCRIPTS[version].text; }
+function targetSec() { return +$("dur").value; }
+function fmt(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+function esc(s) { return s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])); }
+
+function render() {
+  const blocks = currentText().trim().split(/\n\s*\n/);
+  textEl.innerHTML = blocks.map(b =>
+    "<p>" + b.split("\n").map(l => '<span class="ln">' + esc(l.trim()).replace(/\*([^*]+)\*/g, "<mark>$1</mark>") + "</span>").join("") + "</p>"
+  ).join("") + '<p class="end">fim</p>';
+  const words = currentText().replace(/\*/g, "").split(/\s+/).filter(Boolean).length;
+  $("meta").textContent = words + " palavras · ritmo natural ≈ " + fmt(words / 2.6);
+  layout(true);
+}
+
+function layout(keepRatio) {
+  const ratio = keepRatio && maxOffset > 0 ? offset / maxOffset : 0;
+  const h = stage.clientHeight, gy = Math.round(h * GUIDE_FRAC);
+  guide.style.top = gy + "px";
+  scroller.style.paddingTop = gy + "px";
+  scroller.style.paddingBottom = (h - gy) + "px";
+  maxOffset = Math.max(1, textEl.offsetHeight);
+  offset = ratio * maxOffset;
+  apply();
+}
+
+function apply() {
+  scroller.style.setProperty("--y", -offset + "px");
+  clock.innerHTML = fmt(elapsed) + ' <span class="of">/ ' + fmt(targetSec()) + "</span>";
+}
+
+function tick(t) {
+  if (!playing) return;
+  const dt = Math.min(0.1, (t - last) / 1000);
+  last = t;
+  elapsed += dt;
+  offset += (maxOffset / targetSec()) * dt;
+  if (offset >= maxOffset) { offset = maxOffset; apply(); pause(); return; }
+  apply();
+  requestAnimationFrame(tick);
+}
+
+async function lockScreen() {
+  try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
+}
+
+function start() {
+  if (playing || counting) return;
+  if (offset >= maxOffset) { offset = 0; elapsed = 0; apply(); }
+  const go = () => {
+    counting = null; countEl.hidden = true;
+    playing = true; document.body.classList.add("playing");
+    playBtn.textContent = "❚❚ Pausar";
+    last = performance.now();
+    requestAnimationFrame(tick);
+  };
+  lockScreen();
+  if (offset === 0) {
+    let n = 3; countEl.textContent = n; countEl.hidden = false;
+    playBtn.textContent = "Preparar…";
+    counting = setInterval(() => {
+      n--;
+      if (n <= 0) { clearInterval(counting); go(); } else countEl.textContent = n;
+    }, 800);
+  } else go();
+}
+
+function pause() {
+  if (counting) { clearInterval(counting); counting = null; countEl.hidden = true; }
+  playing = false; document.body.classList.remove("playing");
+  playBtn.textContent = offset >= maxOffset ? "↺ De novo" : "▶ Continuar";
+  if (offset === 0) playBtn.textContent = "▶ Iniciar";
+  try { wakeLock && wakeLock.release(); } catch (e) {}
+  wakeLock = null;
+}
+
+function toggle() { (playing || counting) ? pause() : start(); }
+function restart() { pause(); offset = 0; elapsed = 0; apply(); playBtn.textContent = "▶ Iniciar"; }
+function nudge(px) { offset = Math.min(maxOffset, Math.max(0, offset + px)); apply(); }
+function setDur(v) {
+  const el = $("dur"); el.value = Math.min(+el.max, Math.max(+el.min, v));
+  $("durOut").textContent = fmt(targetSec()); store.set("dur:" + version, el.value); apply();
+}
+
+function loadVersion(v) {
+  version = v; store.set("version", v); $("version").value = v;
+  setDur(+(store.get("dur:" + v) || SCRIPTS[v].dur));
+  restart(); render();
+}
+
+/* eventos */
+playBtn.onclick = toggle;
+$("restart").onclick = restart;
+stage.addEventListener("click", toggle);
+stage.addEventListener("wheel", e => { e.preventDefault(); nudge(e.deltaY); }, { passive: false });
+$("version").onchange = e => loadVersion(e.target.value);
+$("dur").oninput = e => setDur(+e.target.value);
+$("size").oninput = e => { textEl.style.setProperty("--fs", e.target.value + "px"); store.set("size", e.target.value); layout(true); };
+$("mirror").onclick = () => {
+  const on = !stage.classList.contains("mirror");
+  stage.classList.toggle("mirror", on); $("mirror").setAttribute("aria-pressed", on);
+  store.set("mirror", on ? "1" : "");
+};
+$("full").onclick = () => {
+  try {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen().catch(() => {});
+  } catch (e) {}
+};
+document.addEventListener("keydown", e => {
+  if (!$("editor").hidden || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && e.code !== "Space") return;
+  if (e.code === "Space") { e.preventDefault(); toggle(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); nudge(-40); }
+  else if (e.key === "ArrowDown") { e.preventDefault(); nudge(40); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); setDur(targetSec() - 5); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); setDur(targetSec() + 5); }
+  else if (e.key === "r" || e.key === "R") restart();
+  else if (e.key === "f" || e.key === "F") $("full").click();
+});
+window.addEventListener("resize", () => layout(true));
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && playing) lockScreen(); });
+
+/* evita que Espaço acione de novo o último botão clicado */
+document.addEventListener("click", e => { const b = e.target.closest("button"); if (b) b.blur(); });
+
+/* editor */
+$("edit").onclick = () => { pause(); $("edText").value = currentText(); $("editor").hidden = false; $("edText").focus(); };
+$("edCancel").onclick = () => { $("editor").hidden = true; };
+$("edSave").onclick = () => {
+  const v = $("edText").value.trim();
+  if (v && v !== SCRIPTS[version].text) store.set("text:" + version, v); else store.del("text:" + version);
+  $("editor").hidden = true; restart(); render();
+};
+$("edReset").onclick = () => { $("edText").value = SCRIPTS[version].text; };
+
+/* início */
+const savedSize = store.get("size");
+if (savedSize) { $("size").value = savedSize; }
+if (window.innerWidth < 640 && !savedSize) $("size").value = 34;
+textEl.style.setProperty("--fs", $("size").value + "px");
+if (store.get("mirror")) { stage.classList.add("mirror"); $("mirror").setAttribute("aria-pressed", "true"); }
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => layout(true));
+loadVersion(version);
+</script>
